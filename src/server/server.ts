@@ -284,10 +284,21 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
         }
 
         // Held for the address while the handshake runs, so a burst of connections cannot pass the cap together.
+        // Freed once: when the socket is taken in, or when the handshake fails and `ws` drops the connection.
+        let held = true;
+        const free = () => {
+            if (held) {
+                held = false;
+                this.countAddress(address, -1);
+            }
+        };
+
         this.countAddress(address, 1);
+        socket.once('close', free);
 
         this.wss.handleUpgrade(request, socket, head, raw => {
-            this.countAddress(address, -1);
+            socket.off('close', free);
+            free();
             this.accept(raw as unknown as IRawSocket, request, address);
         });
     }

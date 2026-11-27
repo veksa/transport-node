@@ -1,4 +1,4 @@
-import {createServer, Server} from 'node:http';
+import {createServer, request as httpRequest, Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import WebSocket from 'ws';
 import {CloseCode, toAll, TransportServer} from '../index';
@@ -108,6 +108,32 @@ describe('over a real WebSocket', () => {
         expect(await refused(open())).toBe(429);
         expect(onRefuse).toHaveBeenCalledWith(expect.objectContaining({reason: 'address-limit', address: '127.0.0.1'}));
         first.close();
+    });
+
+    it('frees the address slot of a handshake that fails', async () => {
+        await start({limits: {socketsPerAddress: 1}});
+
+        const port = (http.address() as AddressInfo).port;
+        const status = await new Promise<number>(resolve => {
+            const broken = httpRequest({
+                port,
+                host: '127.0.0.1',
+                path: '/ws',
+                headers: {Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'bad', 'Sec-WebSocket-Protocol': PROTOCOL},
+            });
+
+            broken.on('response', response => resolve(response.statusCode ?? 0));
+            broken.on('error', () => resolve(-1));
+            broken.end();
+        });
+
+        expect(status).toBe(400);
+        await new Promise(resolve => setTimeout(resolve, 20));
+
+        const socket = open();
+
+        await opened(socket);
+        socket.close();
     });
 
     it('closes a socket that sends a frame over the limit with 1009', async () => {
