@@ -118,7 +118,7 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^25.6.0",
     "@types/ws": "^8.18.1",
-    "@veksa/logger": "^1.0.14",
+    "@veksa/logger": "^1.1.0",
     "@veksa/transport": "0.0.23",
     "ioredis": "^6.1.0",
     "jest": "^30.3.0",
