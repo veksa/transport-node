@@ -25,6 +25,9 @@ export class TransportSocket<TSession = unknown, TData extends object = Record<s
 
     public readonly subscriptions: ISubscriptionSet = createSubscriptionSet();
 
+    /** The socket's buckets of `frameBudgets`, by the budget's index; made on the first frame of each. */
+    public readonly budgets = new Map<number, TokenBucket>();
+
     /** The user and session keys the server indexed this socket under. */
     public indexedUser?: string;
 

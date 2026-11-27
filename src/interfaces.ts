@@ -119,6 +119,21 @@ export interface ITransportLimits {
     shutdownTimeoutMs: number;
 }
 
+/**
+ * A frame budget of its own for some payloadTypes (bulk uploads, analytics): their frames draw from it instead of
+ * the socket's shared budget (`limits`), and the shared budget's frames never draw from it. One bucket per socket.
+ */
+export interface IFrameBudget {
+    /** The payloadTypes that draw from this budget. A payloadType may belong to one budget only. */
+    payloadTypes: readonly number[];
+    /** Frames at once (the bucket's size). */
+    burst: number;
+    /** Frames a second the bucket refills with. */
+    refillPerSecond: number;
+    /** Refusals of this budget in a row after which the socket is closed. Default: `limits.strikeLimit`. */
+    strikeLimit?: number;
+}
+
 /** Where the server writes what it does on its own. A NestJS `LoggerService` fits. */
 export interface ITransportLogger {
     log(message: string): void;
@@ -242,6 +257,13 @@ export interface ITransportServerOptions<TSession = unknown, TData extends objec
     /** Default: JSON text (`createJsonFrameCodec`); `createJsonCodec()` of `@veksa/transport` fits for binary keys. */
     codec?: ITransportCodec<ISocketMessage>;
     limits?: Partial<ITransportLimits>;
+    /**
+     * Frames that draw on no frame budget at all (neither the shared one nor a `frameBudgets` one). The rest of the
+     * pipeline is unchanged. Default: none, every frame counts.
+     */
+    budgetExemptPayloadTypes?: readonly number[];
+    /** payloadTypes limited apart from the shared budget, each group with a bucket of its own. Default: none. */
+    frameBudgets?: readonly IFrameBudget[];
     /** How the client address is found: options for the built-in resolver, or a resolver of the product's. */
     clientAddress?: IClientAddressOptions | IAddressResolver;
     /** The session port: `isLive` on every frame of a bound socket. Without it a bound session is never re-checked. */

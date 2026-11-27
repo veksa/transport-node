@@ -25,6 +25,7 @@ error codes of its handlers.
 | client address from forwarding headers | `clientAddress: {trustedProxies, realIpHeader, trustCloudflare}` or your resolver |
 | per-address socket cap | `limits.socketsPerAddress` (HTTP 429 before the upgrade) |
 | per-socket token bucket | `limits.burst`, `refillPerSecond`, `strikeLimit` |
+| bulk frames kept off the budget, or limited apart | `budgetExemptPayloadTypes`, `frameBudgets` |
 | decode, heartbeat echo, NUL check, payload shape check | the frame pipeline (README, "The frame pipeline") |
 | ping answered with the server clock | `livenessReplies: {[PingReq]: () => ({payloadType: PingRes, payload: {serverTime: Date.now()}})}` |
 | `switch`/range routing to modules, `UNKNOWN_MESSAGE` | `createDispatcher({handlers, routes})` as the handler, or your own router class |
@@ -109,6 +110,9 @@ check each one against what the clients do with it.
 error on their sign-in request as "signed out" (falling back to a guest account or the login screen), so a
 budget that is too tight at app start is visible. Count the frames a client sends in its first second (sign-in,
 every subscribe, the first loads) and set `limits.burst` well above it.
+Frames a client sends in bulk (queued crash reports or analytics flushed on reconnect) are better taken off the
+shared budget than covered by a larger `burst`: list them in `budgetExemptPayloadTypes`, or in `frameBudgets`
+with a budget of their own.
 
 **Liveness.** A heartbeat is echoed with payload `{}`. When a ping reply carries data the client reads (the
 server clock), keep it with `livenessReplies`, with the same reply payloadType as today.

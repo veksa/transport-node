@@ -12,6 +12,7 @@ import type {
     DisconnectReason,
     FaultKind,
     IAddressResolver,
+    IFrameBudget,
     IFrameHandler,
     IPushMessage,
     IPushOptions,
@@ -26,7 +27,7 @@ import type {
     ITransportSocket,
     RefusalReason,
 } from '../interfaces';
-import {TokenBucket} from '../rateLimiter';
+import {RateVerdict, TokenBucket} from '../rateLimiter';
 import type {SubscriptionScope} from './subscriptions';
 import {TransportSocket} from './socket';
 import type {ITarget} from './targets';
@@ -106,8 +107,9 @@ const statusText: Record<number, string> = {
  * The server side of the protocol over one WebSocket path: connections, the frame pipeline, sessions, push and
  * revocation across instances, limits and hooks.
  *
- * Per frame, in this order: frame budget (every frame counts, unreadable and liveness ones included), decoding (an
- * unreadable frame or one without a `clientMsgId` is dropped: there is nothing to answer), liveness echo, request
+ * Per frame, in this order: frame budget (every frame counts, unreadable and liveness ones included, but for
+ * `budgetExemptPayloadTypes`; `frameBudgets` payloadTypes draw from their own), decoding (an unreadable frame or one
+ * without a `clientMsgId` is dropped: there is nothing to answer), liveness echo, request
  * shape (`INVALID_REQUEST`), NUL (`INVALID_PARAMETER`), the bound session still live (else the socket is closed),
  * dispatch. Every request gets exactly one reply while its socket is open.
  */
@@ -127,6 +129,13 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
     private readonly liveness: ReadonlySet<number>;
 
     private readonly rebindTypes: ReadonlySet<number>;
+
+    private readonly budgetExempt: ReadonlySet<number>;
+
+    private readonly frameBudgets: readonly IFrameBudget[];
+
+    /** The index in `frameBudgets` of each payloadType limited apart. */
+    private readonly budgetIndex = new Map<number, number>();
 
     private readonly resolveAddress: IAddressResolver;
 
@@ -191,6 +200,17 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
             ...Object.keys(options.livenessReplies ?? {}).map(Number),
         ]);
         this.rebindTypes = new Set(options.rebindPayloadTypes ?? []);
+        this.budgetExempt = new Set(options.budgetExemptPayloadTypes ?? []);
+        this.frameBudgets = options.frameBudgets ?? [];
+        this.frameBudgets.forEach((budget, index) => {
+            budget.payloadTypes.forEach(payloadType => {
+                if (this.budgetExempt.has(payloadType) || this.budgetIndex.has(payloadType)) {
+                    throw new Error(`payloadType ${payloadType} is in more than one frame budget`);
+                }
+
+                this.budgetIndex.set(payloadType, index);
+            });
+        });
         this.resolveAddress = typeof options.clientAddress === 'function'
             ? options.clientAddress
             : createAddressResolver(options.clientAddress);
@@ -575,7 +595,10 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
 
         socket.lastActiveAt = now;
 
-        const verdict = socket.bucket.take(now);
+        const raw = readRaw(data, isBinary);
+        const {message, error} = this.decode(raw);
+        const readable = !!message && typeof message === 'object' && typeof message.clientMsgId === 'string' && message.clientMsgId !== '';
+        const verdict = this.takeBudget(socket, readable ? message.payloadType : undefined, now);
 
         if (verdict === 'close') {
             this.callHook('onRateLimit', socket, {verdict});
@@ -584,10 +607,7 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
             return;
         }
 
-        const raw = readRaw(data, isBinary);
-        const {message, error} = this.decode(raw);
-
-        if (!message || typeof message !== 'object' || typeof message.clientMsgId !== 'string' || message.clientMsgId === '') {
+        if (!readable) {
             this.callHook('onUndecodable', socket, {raw, ...(error === undefined ? {} : {error})});
 
             return;
@@ -607,6 +627,38 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
         }
 
         await this.handleRequest(socket, message, now);
+    }
+
+    /** Takes the frame from its budget: none for an exempt payloadType, its own one, else the socket's shared one. */
+    private takeBudget(socket: TransportSocket<TSession, TData>, payloadType: unknown, now: number): RateVerdict {
+        if (typeof payloadType !== 'number') {
+            return socket.bucket.take(now);
+        }
+
+        if (this.budgetExempt.has(payloadType)) {
+            return 'ok';
+        }
+
+        const index = this.budgetIndex.get(payloadType);
+
+        if (index === undefined) {
+            return socket.bucket.take(now);
+        }
+
+        let bucket = socket.budgets.get(index);
+
+        if (!bucket) {
+            const budget = this.frameBudgets[index];
+
+            bucket = new TokenBucket({
+                burst: budget.burst,
+                refillPerSecond: budget.refillPerSecond,
+                strikeLimit: budget.strikeLimit ?? this.limits.strikeLimit,
+            }, now);
+            socket.budgets.set(index, bucket);
+        }
+
+        return bucket.take(now);
     }
 
     private livenessReply(socket: TransportSocket<TSession, TData>, request: ISocketMessage): IPushMessage {

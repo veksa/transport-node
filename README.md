@@ -75,7 +75,9 @@ http.listen(8080);
 Each frame goes through these steps; the first that answers ends it:
 
 1. **Frame budget.** Every frame counts, unreadable and liveness ones too. Over budget a request gets
-   `RATE_LIMITED`; `strikeLimit` refusals in a row close the socket with 1008.
+   `RATE_LIMITED`; `strikeLimit` refusals in a row close the socket with 1008. `budgetExemptPayloadTypes` count
+   on no budget, and `frameBudgets` payloadTypes count on a budget of their own (see Limits); an unreadable frame
+   always counts on the shared one.
 2. **Decoding.** A frame the codec cannot read, or one without a `clientMsgId`, is dropped (`onUndecodable`):
    there is nothing to answer.
 3. **Liveness.** A `livenessPayloadTypes` frame is echoed with the same payloadType, payload `{}` and the same
@@ -158,6 +160,14 @@ still happens.
 | `limits.idleTimeoutMs` | 120 000 | no frame at all for this long closes the socket |
 | `limits.sweepIntervalMs` | 5 000 | |
 | `limits.shutdownTimeoutMs` | 10 000 | how long `close()` waits for frames in flight |
+| `budgetExemptPayloadTypes` | none | payloadTypes whose frames count on no budget |
+| `frameBudgets` | none | `[{payloadTypes, burst, refillPerSecond, strikeLimit?}]`: payloadTypes with a bucket of their own |
+
+A payloadType a client sends in bulk (crash reports, analytics batches) can be taken off the shared budget, so a
+flush does not refuse the requests around it: exempt it, or give it a budget of its own,
+`frameBudgets: [{payloadTypes: [UploadReq], burst: 20, refillPerSecond: 2}]`. Each socket gets one bucket per
+budget; its refusals answer `RATE_LIMITED` and count toward its own `strikeLimit` (default `limits.strikeLimit`).
+A payloadType may sit in one budget only; the server refuses to start otherwise.
 
 The client address behind proxies: `clientAddress: {trustedProxies, realIpHeader, trustCloudflare}` (default
 trusted: loopback and private ranges) or a resolver of your own.

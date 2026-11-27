@@ -26,6 +26,7 @@ const PING = 110;
 const PONG = 111;
 const AUTHORIZE = 500;
 const ECHO = 600;
+const BULK = 700;
 
 const silentLogger = {log: jest.fn(), warn: jest.fn(), error: jest.fn()};
 
@@ -354,6 +355,93 @@ describe('rate limit', () => {
         expect(raw.closeCode).toBe(CloseCode.PolicyViolation);
         expect(onRateLimit.mock.calls.map(call => call[1].verdict)).toEqual(['limited', 'limited', 'close']);
         await server.close();
+    });
+
+    it('lets budgetExemptPayloadTypes frames through without drawing on the budget', async () => {
+        const onRateLimit = jest.fn();
+        const {server, connect} = setup({
+            limits: {burst: 1, refillPerSecond: 1, strikeLimit: 2},
+            budgetExemptPayloadTypes: [BULK],
+            hooks: {onRateLimit},
+        });
+        const {raw} = connect();
+
+        for (let index = 0; index < 10; index += 1) {
+            raw.receive(frame(BULK, {}, `b${index}`));
+        }
+        raw.receive(frame(ECHO, {}, 'r1'));
+        raw.receive(frame(ECHO, {}, 'r2'));
+        raw.receive(frame(BULK, {}, 'b10'));
+        await flush();
+
+        expect(raw.replyTo('b9')?.payloadType).toBe(BULK + 1);
+        expect(raw.replyTo('b10')?.payloadType).toBe(BULK + 1);
+        expect(raw.replyTo('r1')?.payloadType).toBe(ECHO + 1);
+        expect(raw.replyTo('r2')?.payload).toEqual({errorCode: ErrorCode.RateLimited});
+        expect(raw.readyState).toBe(1);
+        expect(onRateLimit.mock.calls.map(call => call[1].verdict)).toEqual(['limited']);
+        await server.close();
+    });
+
+    it('limits frameBudgets payloadTypes on a bucket of their own, apart from the shared one', async () => {
+        const onRateLimit = jest.fn();
+        const {server, connect, advance} = setup({
+            limits: {burst: 2, refillPerSecond: 1, strikeLimit: 5},
+            frameBudgets: [{payloadTypes: [BULK], burst: 3, refillPerSecond: 1, strikeLimit: 2}],
+            hooks: {onRateLimit},
+        });
+        const {raw} = connect();
+
+        raw.receive(frame(BULK, {}, 'b1'));
+        raw.receive(frame(BULK, {}, 'b2'));
+        raw.receive(frame(BULK, {}, 'b3'));
+        raw.receive(frame(BULK, {}, 'b4'));
+        raw.receive(frame(ECHO, {}, 'r1'));
+        raw.receive(frame(ECHO, {}, 'r2'));
+        raw.receive(frame(ECHO, {}, 'r3'));
+        await flush();
+
+        expect(raw.replyTo('b3')?.payloadType).toBe(BULK + 1);
+        expect(raw.replyTo('b4')?.payload).toEqual({errorCode: ErrorCode.RateLimited});
+        expect(raw.replyTo('r2')?.payloadType).toBe(ECHO + 1);
+        expect(raw.replyTo('r3')?.payload).toEqual({errorCode: ErrorCode.RateLimited});
+
+        advance(1_000);
+        raw.receive(frame(BULK, {}, 'b5'));
+        await flush();
+        raw.receive(frame(BULK, {}, 'b6'));
+        raw.receive(frame(BULK, {}, 'b7'));
+        await flush();
+
+        expect(raw.replyTo('b5')?.payloadType).toBe(BULK + 1);
+        expect(raw.replyTo('b6')?.payload).toEqual({errorCode: ErrorCode.RateLimited});
+        expect(raw.replyTo('b7')).toBeUndefined();
+        expect(raw.closeCode).toBe(CloseCode.PolicyViolation);
+        expect(onRateLimit.mock.calls.map(call => call[1].verdict)).toEqual(['limited', 'limited', 'limited', 'close']);
+        await server.close();
+    });
+
+    it('keeps counting unreadable frames on the shared budget when budgets are set', async () => {
+        const {server, connect} = setup({
+            limits: {burst: 1, refillPerSecond: 1, strikeLimit: 1},
+            budgetExemptPayloadTypes: [BULK],
+            frameBudgets: [{payloadTypes: [HEARTBEAT], burst: 5, refillPerSecond: 1}],
+        });
+        const {raw} = connect();
+
+        raw.receive('junk');
+        raw.receive(JSON.stringify({payloadType: BULK, payload: {}}));
+        await flush();
+
+        expect(raw.closeCode).toBe(CloseCode.PolicyViolation);
+        await server.close();
+    });
+
+    it('refuses a payloadType placed in two budgets', () => {
+        expect(() => setup({budgetExemptPayloadTypes: [BULK], frameBudgets: [{payloadTypes: [BULK], burst: 1, refillPerSecond: 1}]}))
+            .toThrow('more than one frame budget');
+        expect(() => setup({frameBudgets: [{payloadTypes: [BULK], burst: 1, refillPerSecond: 1}, {payloadTypes: [BULK], burst: 2, refillPerSecond: 1}]}))
+            .toThrow('more than one frame budget');
     });
 });
 
