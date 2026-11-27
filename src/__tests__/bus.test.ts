@@ -131,6 +131,26 @@ describe('across instances', () => {
         await right.server.close();
     });
 
+    it('closes its bus on shutdown', async () => {
+        const hub = new MemoryPubSub();
+        const onClose = jest.fn();
+        const server = new TransportServer<Session>({
+            protocols: ['test-v1'],
+            errorPayloadType: 50,
+            livenessPayloadTypes: [102],
+            maxPayloadBytes: 1024,
+            handler: message => message,
+            logger,
+            bus: createPubSubBus({publisher: hub.client(), subscriber: hub.client(), onClose}),
+        });
+
+        await server.listen();
+        await server.close();
+        await server.close();
+
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
     it('matches subscriptions on the receiving instance', async () => {
         const hub = new MemoryPubSub();
         const left = instance(hub);
@@ -287,5 +307,38 @@ describe('redis bus', () => {
         expect(subscriber.quit).toHaveBeenCalled();
         expect(redis.quit).not.toHaveBeenCalled();
         expect(createRedisBus(makeClient(0), {db: 7})).toBeDefined();
+    });
+
+    it('hands subscriber errors to the client\'s own error listeners, or to onError', () => {
+        const hub = new MemoryPubSub();
+        let subscriber: MemoryPubSubClient | undefined;
+        const makeClient = () => Object.assign(hub.client(), {
+            quit: async () => 'OK',
+            duplicate: () => {
+                subscriber = hub.client();
+
+                return subscriber;
+            },
+        }) as unknown as IRedisLike & MemoryPubSubClient;
+        const error = new Error('connection reset');
+
+        const silent = makeClient();
+
+        createRedisBus(silent);
+        expect(() => subscriber!.emit('error', error)).not.toThrow();
+
+        const watched = makeClient();
+        const seen: Error[] = [];
+
+        watched.on('error', (failure: Error) => seen.push(failure));
+        createRedisBus(watched);
+        subscriber!.emit('error', error);
+        expect(seen).toEqual([error]);
+
+        const own = jest.fn();
+
+        createRedisBus(makeClient(), {onError: own});
+        subscriber!.emit('error', error);
+        expect(own).toHaveBeenCalledWith(error);
     });
 });

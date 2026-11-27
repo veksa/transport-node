@@ -177,7 +177,8 @@ Subscribe and unsubscribe stay product handlers with the product's codes; the st
 
 - One channel, `<namespace>transport`, carries every operation; every instance applies what it holds. A server
   with per-user Redis channels and refcounted subscriptions no longer needs them.
-- `createRedisBus(redis, {db})` subscribes on a duplicate connection and namespaces with `db<N>:`.
+- `createRedisBus(redis, {db})` subscribes on a duplicate connection and namespaces with `db<N>:`. The server
+  closes the bus (quits the duplicate) on shutdown, so no hand-written shutdown hook is needed for it.
 - A server with no pub/sub so far (one instance) can keep the in-process default bus.
 - **During the rolling deploy** old instances still publish on their old channels and new ones on the new one:
   for the minutes both run, a push or revocation made on one side does not reach sockets on the other. Sockets on

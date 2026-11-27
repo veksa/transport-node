@@ -140,6 +140,8 @@ const transport = new TransportServer({...options, bus: createRedisBus(redis, {d
 ```
 
 Channels are namespaced `db<N>:` (pub/sub ignores `SELECT`, so products sharing one Redis keep apart).
+The bus subscribes on a duplicate connection: its errors go to the given client's own `error` listeners (or to
+`onError`), and the server quits it when it closes; the given client stays open.
 `createPubSubBus({publisher, subscriber, namespace})` takes any client with `publish`, `subscribe`, `unsubscribe`
 and a `message` event; `IEventBus` is the port for anything else. A failed publish is reported and local delivery
 still happens.
