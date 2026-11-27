@@ -453,6 +453,12 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
             this.fault(error, 'bus');
         }
 
+        try {
+            await this.bus.close?.();
+        } catch (error) {
+            this.fault(error, 'bus');
+        }
+
         this.wss.close();
     }
 
