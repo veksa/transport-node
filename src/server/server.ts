@@ -270,7 +270,11 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
      * routes upgrades itself; `attach` calls it for its path.
      */
     public handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer, server?: HttpServer): void {
-        const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+        // A request target the URL parser refuses (`http://[`) is nobody's path. Thrown from here it would leave the
+        // HTTP server's upgrade listener and take the process down.
+        const pathname = URL.canParse(request.url ?? '/', 'http://localhost')
+            ? new URL(request.url ?? '/', 'http://localhost').pathname
+            : undefined;
         const address = this.resolveAddress(request) ?? '';
 
         if (pathname !== this.path) {

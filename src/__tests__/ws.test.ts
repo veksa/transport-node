@@ -1,5 +1,5 @@
 import {createServer, request as httpRequest, Server} from 'node:http';
-import type {AddressInfo} from 'node:net';
+import {AddressInfo, connect as connectTcp} from 'node:net';
 import WebSocket from 'ws';
 import {CloseCode, toAll, TransportServer} from '../index';
 
@@ -72,6 +72,35 @@ describe('over a real WebSocket', () => {
         socket.send(JSON.stringify({payloadType: 102, payload: {}, clientMsgId: 'h'}));
         expect(await heartbeat).toEqual({payloadType: 102, payload: {}, clientMsgId: 'h'});
         socket.close();
+    });
+
+    it('refuses an upgrade whose request target is not a URL as another path instead of throwing out of the upgrade listener', async () => {
+        await start();
+
+        const port = (http.address() as AddressInfo).port;
+        const status = await new Promise<string>((resolve, reject) => {
+            const client = connectTcp(port, '127.0.0.1', () => {
+                client.write([
+                    'GET http://[ HTTP/1.1',
+                    'Host: api.example.test',
+                    'Upgrade: websocket',
+                    'Connection: Upgrade',
+                    'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+                    'Sec-WebSocket-Version: 13',
+                    `Sec-WebSocket-Protocol: ${PROTOCOL}`,
+                    '',
+                    '',
+                ].join('\r\n'));
+            });
+
+            client.once('data', data => {
+                resolve(data.toString().split('\r\n')[0]);
+                client.destroy();
+            });
+            client.once('error', reject);
+        });
+
+        expect(status).toBe('HTTP/1.1 404 Not Found');
     });
 
     it('refuses an unknown subprotocol, a prefix of a known one and another path', async () => {
