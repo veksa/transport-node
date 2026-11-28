@@ -1725,6 +1725,8 @@ __metadata:
       optional: true
     "@nestjs/core":
       optional: true
+    "@veksa/transport":
+      optional: true
     ioredis:
       optional: true
   languageName: unknown
