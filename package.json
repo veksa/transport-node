@@ -1,6 +1,6 @@
 {
   "name": "@veksa/transport-node",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "The server side of the @veksa/transport socket protocol: WebSocket connections, dispatch, sessions, push across instances, limits and observability hooks",
   "homepage": "https://github.com/veksa/transport-node",
   "license": "MIT",
