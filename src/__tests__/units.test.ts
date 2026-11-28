@@ -1,13 +1,17 @@
 import type {IncomingMessage} from 'node:http';
 import {
     carriesNul,
+    cloudflareRanges,
     createAddressResolver,
     createBlockList,
     createDispatcher,
+    createHeaderAddressResolver,
     createSubscriptionSet,
+    defaultTrustedProxies,
     ErrorCode,
     errorCodeOf,
     errorFrame,
+    limitBucket,
     normalizeAddress,
     ProtocolError,
     stableStringify,
@@ -119,6 +123,119 @@ describe('client address', () => {
 
         expect(resolve(request('203.0.113.1', {'x-forwarded-for': '198.51.100.1'}))).toBe('198.51.100.1');
         expect(resolve(request('127.0.0.1', {'x-forwarded-for': '198.51.100.1'}))).toBe('127.0.0.1');
+    });
+
+    it('takes an exact public proxy on top of the defaults', () => {
+        const resolve = createAddressResolver({trustedProxies: [...defaultTrustedProxies, '203.0.113.7'], realIpHeader: 'x-real-ip'});
+
+        expect(resolve(request('203.0.113.7', {'x-real-ip': '198.51.100.1'}))).toBe('198.51.100.1');
+        expect(resolve(request('203.0.113.8', {'x-real-ip': '198.51.100.1'}))).toBe('203.0.113.8');
+        expect(resolve(request('::1', {'x-real-ip': '198.51.100.1'}))).toBe('198.51.100.1');
+    });
+
+    it('trusts loopback and unique local IPv6 and nothing that only looks close to a private range', () => {
+        const resolve = createAddressResolver({realIpHeader: 'x-real-ip'});
+
+        expect(resolve(request('::1', {'x-real-ip': '::ffff:203.0.113.7'}))).toBe('203.0.113.7');
+        expect(resolve(request('fd12:3456::4', {'x-real-ip': '203.0.113.7'}))).toBe('203.0.113.7');
+        expect(resolve(request('::ffff:172.18.0.4', {'x-real-ip': '203.0.113.7'}))).toBe('203.0.113.7');
+        expect(resolve(request('::ffff:127.0.0.1'))).toBe('127.0.0.1');
+        expect(resolve(request('172.32.0.1', {'x-real-ip': '198.51.100.1'}))).toBe('172.32.0.1');
+        expect(resolve(request('11.0.0.1', {'x-real-ip': '198.51.100.1'}))).toBe('11.0.0.1');
+    });
+
+    it('does not take a header value that is not an address', () => {
+        const resolve = createAddressResolver({realIpHeader: 'x-real-ip', trustCloudflare: true});
+
+        expect(resolve(request('172.18.0.4', {'x-real-ip': 'evil', 'x-forwarded-for': 'also-evil'}))).toBe('172.18.0.4');
+        expect(resolve(request('172.18.0.4', {'x-real-ip': '162.158.1.1', 'cf-connecting-ip': 'evil'}))).toBe('162.158.1.1');
+    });
+
+    it('applies Cloudflare to the real-ip header and to a direct Cloudflare peer, on IPv4 and IPv6', () => {
+        const resolve = createAddressResolver({realIpHeader: 'x-real-ip', trustCloudflare: true});
+
+        expect(resolve(request('172.18.0.5', {'x-real-ip': '162.158.1.1', 'cf-connecting-ip': '203.0.113.9'}))).toBe('203.0.113.9');
+        expect(resolve(request('172.18.0.5', {'x-real-ip': '2606:4700::1', 'cf-connecting-ip': '2001:db8::9'}))).toBe('2001:db8::9');
+        expect(resolve(request('172.18.0.5', {'x-real-ip': '198.51.100.4', 'cf-connecting-ip': '203.0.113.9'}))).toBe('198.51.100.4');
+        expect(resolve(request('2a06:98c0::5', {'cf-connecting-ip': '203.0.113.9'}))).toBe('203.0.113.9');
+    });
+
+    it('takes the Cloudflare ranges given in place of the shipped ones', () => {
+        const resolve = createAddressResolver({trustCloudflare: ['198.18.0.0/15']});
+
+        expect(resolve(request('198.18.0.1', {'cf-connecting-ip': '203.0.113.9'}))).toBe('203.0.113.9');
+        expect(resolve(request('162.158.1.1', {'cf-connecting-ip': '203.0.113.9'}))).toBe('162.158.1.1');
+    });
+
+    it('ships the Cloudflare ranges as valid blocks covering both families', () => {
+        const list = createBlockList(cloudflareRanges);
+
+        expect(list.check('104.16.0.1', 'ipv4')).toBe(true);
+        expect(list.check('2400:cb00::1', 'ipv6')).toBe(true);
+        expect(list.check('8.8.8.8', 'ipv4')).toBe(false);
+    });
+
+    it('takes the client behind a relay of the deployment, and the relay header from nobody else', () => {
+        const resolve = createAddressResolver({
+            realIpHeader: 'x-real-ip',
+            trustCloudflare: true,
+            relay: {addresses: ['198.51.100.200', '2001:db8:ffff::/48'], header: 'x-relay-client'},
+        });
+
+        expect(resolve(request('172.18.0.5', {'x-real-ip': '198.51.100.200', 'x-relay-client': '203.0.113.20'}))).toBe('203.0.113.20');
+        expect(resolve(request('172.18.0.5', {'x-real-ip': '2001:db8:ffff::1', 'x-relay-client': '203.0.113.20'}))).toBe('203.0.113.20');
+        // The relay behind Cloudflare, before the proxy has replaced the edge.
+        expect(resolve(request('172.18.0.5', {
+            'x-real-ip': '162.158.1.1',
+            'cf-connecting-ip': '198.51.100.200',
+            'x-relay-client': '203.0.113.20',
+        }))).toBe('203.0.113.20');
+        expect(resolve(request('172.18.0.5', {'x-real-ip': '203.0.113.9', 'x-relay-client': '203.0.113.20'}))).toBe('203.0.113.9');
+        expect(resolve(request('203.0.113.4', {'x-real-ip': '198.51.100.200', 'x-relay-client': '203.0.113.20'}))).toBe('203.0.113.4');
+        expect(resolve(request('172.18.0.5', {'x-real-ip': '198.51.100.200', 'x-relay-client': 'nonsense'}))).toBe('198.51.100.200');
+    });
+
+    it('reads a header given as a list and a request without a socket', () => {
+        const resolve = createAddressResolver();
+        const listed = {socket: {remoteAddress: '10.0.0.1'}, headers: {'x-forwarded-for': ['198.51.100.1', '198.51.100.2']}};
+
+        expect(resolve(listed)).toBe('198.51.100.2');
+        expect(resolve({headers: {'x-forwarded-for': '198.51.100.1'}})).toBeUndefined();
+    });
+
+    it('resolves from the headers alone behind the proxy', () => {
+        const resolve = createHeaderAddressResolver({realIpHeader: 'x-real-ip', trustCloudflare: true});
+        const headers = (values: Record<string, string>) => new Headers(values);
+
+        expect(resolve(headers({'x-real-ip': '203.0.113.7', 'x-forwarded-for': '198.51.100.1'}))).toBe('203.0.113.7');
+        expect(resolve(headers({'x-forwarded-for': '198.51.100.1, 203.0.113.7'}))).toBe('203.0.113.7');
+        expect(resolve(headers({'x-forwarded-for': '203.0.113.7, 172.18.0.2'}))).toBe('203.0.113.7');
+        expect(resolve(headers({'x-forwarded-for': '172.18.0.2'}))).toBe('172.18.0.2');
+        expect(resolve(headers({'x-real-ip': '162.158.1.1', 'cf-connecting-ip': '2001:DB8::9'}))).toBe('2001:db8::9');
+        expect(resolve(headers({'x-real-ip': '198.51.100.4', 'cf-connecting-ip': '2001:db8::9'}))).toBe('198.51.100.4');
+        expect(resolve(headers({'x-real-ip': 'evil'}))).toBeUndefined();
+        expect(resolve(headers({}))).toBeUndefined();
+    });
+});
+
+describe('limitBucket', () => {
+    it('keeps an IPv4 address, written either way', () => {
+        expect(limitBucket('203.0.113.7')).toBe('203.0.113.7');
+        expect(limitBucket('::ffff:203.0.113.7')).toBe('203.0.113.7');
+        expect(limitBucket('::FFFF:203.0.113.7')).toBe('203.0.113.7');
+    });
+
+    it('counts an IPv6 address by its /64, however it is written', () => {
+        expect(limitBucket('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
+        expect(limitBucket('2001:0DB8:0001:0002:ffff:ffff:ffff:ffff')).toBe('2001:db8:1:2::/64');
+        expect(limitBucket('2001:db8::1')).toBe('2001:db8:0:0::/64');
+        expect(limitBucket('::1')).toBe('0:0:0:0::/64');
+        expect(limitBucket('fe80::1%en0')).toBe('fe80:0:0:0::/64');
+        expect(limitBucket('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64');
+    });
+
+    it('counts what does not parse as written', () => {
+        expect(limitBucket('unknown')).toBe('unknown');
     });
 });
 

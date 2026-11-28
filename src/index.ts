@@ -3,7 +3,15 @@ export {ErrorCode, ProtocolError, isProtocolError} from './errors';
 export {carriesNul, createJsonFrameCodec, errorCodeOf, errorFrame, isPayloadObject, nulDescription, stableStringify} from './frame';
 export {TokenBucket} from './rateLimiter';
 export type {ITokenBucketOptions, RateVerdict} from './rateLimiter';
-export {cloudflareRanges, createAddressResolver, createBlockList, defaultTrustedProxies, normalizeAddress} from './clientAddress';
+export {
+    cloudflareRanges,
+    createAddressResolver,
+    createBlockList,
+    createHeaderAddressResolver,
+    defaultTrustedProxies,
+    limitBucket,
+    normalizeAddress,
+} from './clientAddress';
 export {createDispatcher} from './dispatcher';
 export type {IDispatcher, IDispatcherOptions, IRoute} from './dispatcher';
 export {CloseCode, TransportServer, createTransportServer, defaultLimits} from './server/server';

@@ -1,4 +1,5 @@
 import type {IncomingMessage} from 'node:http';
+import type {IClientAddressOptions} from './clientAddress';
 import type {ISocketMessage, ITransportCodec} from '@veksa/transport';
 import type {IEventBus} from './bus/bus.interface';
 import type {ISubscriptionSet} from './server/subscriptions';
@@ -214,20 +215,8 @@ export interface IPushMessage<Payload = object> {
     payload: Payload;
 }
 
-export interface IClientAddressOptions {
-    /**
-     * Peers allowed to speak for a client, as exact addresses or CIDR blocks, IPv4 or IPv6. Default: loopback and
-     * the private ranges (a reverse proxy on the same host or the same private network).
-     */
-    trustedProxies?: readonly string[];
-    /**
-     * A header the trusted proxy writes itself with the address it saw (`x-real-ip` for many nginx setups). Only
-     * set it when the proxy overwrites the header: passed through from the client it is as spoofable as anything.
-     */
-    realIpHeader?: string;
-    /** Believe `CF-Connecting-IP` when the address resolved so far is a Cloudflare node. */
-    trustCloudflare?: boolean;
-}
+// The address options live next to the resolver, so the dependency-free `/address` entry carries them too.
+export type {IAddressedRequest, IClientAddressOptions, IClientRelay, IHeaderSource} from './clientAddress';
 
 export type IAddressResolver = (request: IncomingMessage) => string | undefined;
 

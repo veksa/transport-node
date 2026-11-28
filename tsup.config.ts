@@ -6,6 +6,7 @@ export default defineConfig((options): Options[] => {
     const commonOptions: Options = {
         entry: {
             index: 'src/index.ts',
+            address: 'src/address/index.ts',
             nest: 'src/nest/index.ts',
             redis: 'src/redis/index.ts',
             testing: 'src/testing/index.ts',
