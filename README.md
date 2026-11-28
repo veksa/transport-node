@@ -169,8 +169,16 @@ flush does not refuse the requests around it: exempt it, or give it a budget of 
 budget; its refusals answer `RATE_LIMITED` and count toward its own `strikeLimit` (default `limits.strikeLimit`).
 A payloadType may sit in one budget only; the server refuses to start otherwise.
 
-The client address behind proxies: `clientAddress: {trustedProxies, realIpHeader, trustCloudflare}` (default
-trusted: loopback and private ranges) or a resolver of your own.
+The client address behind proxies: `clientAddress: {trustedProxies, realIpHeader, trustCloudflare, relay}` (default
+trusted: loopback and private ranges) or a resolver of your own. `X-Forwarded-For` is read from the right, skipping
+trusted hops (a hop may carry a port); `CF-Connecting-IP` is believed only from a Cloudflare node (`true` for the
+shipped `cloudflareRanges`, or a list of your own); `relay: {addresses, header}` believes a relay of your own for the
+client behind it. The same resolver serves the HTTP side: `createAddressResolver(options)(req)`.
+
+`@veksa/transport-node/address` holds only the address helpers and imports nothing but `node:net`, for code that must
+not load the socket server — a web panel's route handler: `createHeaderAddressResolver(options)(request.headers)`
+reads a Fetch `Headers` behind the proxy. `limitBucket(address)` is the key for a rate limit: IPv4 as it is, IPv6 by
+its /64, so one network cannot take a fresh counter per address.
 
 ## Hooks
 

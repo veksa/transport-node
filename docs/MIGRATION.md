@@ -22,7 +22,8 @@ error codes of its handlers.
 |---|---|
 | `app.useWebSocketAdapter(new WsAdapter(app))`, `@WebSocketGateway({path, maxPayload})` | `TransportModule.forRootAsync({...})`; `path` (default `/ws`), `maxPayloadBytes` |
 | subprotocol check in `handleConnection` | `protocols: [...]`, matched exactly, refused with HTTP 400 before the upgrade |
-| client address from forwarding headers | `clientAddress: {trustedProxies, realIpHeader, trustCloudflare}` or your resolver |
+| client address from forwarding headers | `clientAddress: {trustedProxies, realIpHeader, trustCloudflare, relay}` or your resolver; the HTTP side and a web panel use `createAddressResolver` / `createHeaderAddressResolver` from `/address` |
+| a rate-limit key per IPv6 network | `limitBucket(address)` (IPv6 by its /64) |
 | per-address socket cap | `limits.socketsPerAddress` (HTTP 429 before the upgrade) |
 | per-socket token bucket | `limits.burst`, `refillPerSecond`, `strikeLimit` |
 | bulk frames kept off the budget, or limited apart | `budgetExemptPayloadTypes`, `frameBudgets` |
