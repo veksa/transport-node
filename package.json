@@ -130,7 +130,7 @@
     "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
     "@veksa/logger": "^1.2.0",
-    "@veksa/transport": "0.0.27",
+    "@veksa/transport": "0.0.28",
     "ioredis": "^6.1.0",
     "jest": "^30.5.2",
     "reflect-metadata": "^0.2.2",

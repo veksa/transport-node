@@ -1704,7 +1704,7 @@ __metadata:
     "@types/node": "npm:^26.6.11"
     "@types/ws": "npm:^8.18.2"
     "@veksa/logger": "npm:^1.2.0"
-    "@veksa/transport": "npm:0.0.27"
+    "@veksa/transport": "npm:0.0.28"
     ioredis: "npm:^6.1.0"
     jest: "npm:^30.5.2"
     reflect-metadata: "npm:^0.2.2"
@@ -1732,9 +1732,9 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@veksa/transport@npm:0.0.27":
-  version: 0.0.27
-  resolution: "@veksa/transport@npm:0.0.27"
+"@veksa/transport@npm:0.0.28":
+  version: 0.0.28
+  resolution: "@veksa/transport@npm:0.0.28"
   dependencies:
     rxjs: "npm:^7.8.2"
   peerDependencies:
@@ -1742,7 +1742,7 @@ __metadata:
   peerDependenciesMeta:
     "@veksa/logger":
       optional: true
-  checksum: 10/43a362156b37efd0572687bed1009e26cf60cf4251705f8ceddf04c25cf74d0a85f26192b11402abfa426808309a320971204952b589d184f00beafda009f427
+  checksum: 10/a86dcac45633d472fb44d7100d34261d633d3829d9e551ad5c526d80aafc5fbe1cb0d9068472185ebd86eb3783359f4a92d5188fb361e117cf47f6fdb66aad38
   languageName: node
   linkType: hard
 
