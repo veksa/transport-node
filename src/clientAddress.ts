@@ -50,6 +50,22 @@ export const normalizeAddress = (address: string | undefined): string | undefine
     return isIP(plain) ? plain : undefined;
 };
 
+/**
+ * A forwarded hop without its port: `1.2.3.4:5678` and `[2001:db8::1]:5678` (or `[2001:db8::1]`) are written so by
+ * some proxies. A bare IPv6 address has several colons and is left whole.
+ */
+const withoutPort = (hop: string): string => {
+    const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(hop);
+
+    if (bracketed) {
+        return bracketed[1];
+    }
+
+    const v4 = /^([^:]+):\d+$/.exec(hop);
+
+    return v4 ? v4[1] : hop;
+};
+
 /** A list of exact addresses and CIDR blocks, IPv4 and IPv6. */
 export const createBlockList = (entries: readonly string[]): BlockList => {
     const list = new BlockList();
@@ -120,7 +136,7 @@ export const createAddressResolver = (options: IClientAddressOptions = {}): IAdd
         const hops = (header(request, 'x-forwarded-for') ?? '').split(',').map(hop => hop.trim()).filter(Boolean);
 
         for (let index = hops.length - 1; index >= 0; index -= 1) {
-            const hop = normalizeAddress(hops[index]);
+            const hop = normalizeAddress(withoutPort(hops[index]));
 
             if (hop === undefined) {
                 // Not an address: nothing at or left of it can be believed.

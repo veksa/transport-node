@@ -92,6 +92,11 @@ describe('client address', () => {
         expect(resolve(request('127.0.0.1', {'x-forwarded-for': '1.1.1.1, 198.51.100.7, 10.0.0.3'}))).toBe('198.51.100.7');
         expect(resolve(request('::ffff:10.0.0.2', {'x-forwarded-for': 'junk, 198.51.100.7'}))).toBe('198.51.100.7');
         expect(resolve(request('127.0.0.1', {'x-forwarded-for': '198.51.100.7, junk'}))).toBe('127.0.0.1');
+        expect(resolve(request('127.0.0.1', {'x-forwarded-for': '198.51.100.7:5678'}))).toBe('198.51.100.7');
+        expect(resolve(request('127.0.0.1', {'x-forwarded-for': '[2001:db8::1]:5678'}))).toBe('2001:db8::1');
+        expect(resolve(request('127.0.0.1', {'x-forwarded-for': '[2001:db8::1]'}))).toBe('2001:db8::1');
+        expect(resolve(request('127.0.0.1', {'x-forwarded-for': '198.51.100.7, [::1]:443'}))).toBe('198.51.100.7');
+        expect(resolve(request('127.0.0.1', {'x-forwarded-for': '2001:db8::1'}))).toBe('2001:db8::1');
         expect(resolve(request('127.0.0.1'))).toBe('127.0.0.1');
     });
 
