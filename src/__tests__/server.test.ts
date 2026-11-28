@@ -188,6 +188,25 @@ describe('frame pipeline', () => {
         await server.close();
     });
 
+    it('answers a request whose handler subscribes with a deeply nested filter, without a fault', async () => {
+        const onFault = jest.fn();
+        const handler: IFrameHandler<Session> = (message, {socket}) => {
+            socket.subscriptions.add({payloadType: 1, filter: message.payload as Record<string, unknown>});
+
+            return {payloadType: message.payloadType + 1, payload: {}, clientMsgId: 'ignored'};
+        };
+        const {server, connect} = setup({hooks: {onFault}, handler});
+        const {raw} = connect();
+        const depth = 20_000;
+
+        raw.receive(`{"payloadType":${ECHO},"clientMsgId":"deep","payload":{"a":${'['.repeat(depth)}${']'.repeat(depth)}}}`);
+        await flush();
+
+        expect(raw.replyTo('deep')?.payloadType).toBe(ECHO + 1);
+        expect(onFault).not.toHaveBeenCalled();
+        await server.close();
+    });
+
     it('turns a ProtocolError into the error frame, a product error through toRefusal, anything else into UNKNOWN_ERROR', async () => {
         class ApiError extends Error {
             constructor(public readonly code: string) {

@@ -44,6 +44,15 @@ describe('frames', () => {
     it('stringifies with sorted keys', () => {
         expect(stableStringify({b: 1, a: {d: 2, c: [1, {f: 1, e: 2}]}})).toBe('{"a":{"c":[1,{"e":2,"f":1}],"d":2},"b":1}');
         expect(stableStringify({a: undefined, b: 1})).toBe('{"b":1}');
+        expect(stableStringify([undefined, 'x', {}])).toBe('[null,"x",{}]');
+        expect(stableStringify(undefined)).toBeUndefined();
+    });
+
+    it('writes a value nested deeper than the call stack', () => {
+        const depth = 20_000;
+        const deep = JSON.parse(`${'{"a":'.repeat(depth)}1${'}'.repeat(depth)}`) as unknown;
+
+        expect(stableStringify(deep)).toBe(`${'{"a":'.repeat(depth)}1${'}'.repeat(depth)}`);
     });
 });
 

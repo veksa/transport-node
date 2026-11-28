@@ -69,20 +69,51 @@ export const stableStringify = (value: unknown): string | undefined => {
         return undefined;
     }
 
-    if (value === null || typeof value !== 'object') {
-        return JSON.stringify(value);
+    // An explicit stack, not recursion: a filter nested deeper than the call stack comes straight from a client frame.
+    // Each entry is either text to write as is or a value still to write; pushed in reverse so they pop in order.
+    const out: string[] = [];
+    const pending: Array<string | {value: unknown}> = [{value}];
+
+    while (pending.length > 0) {
+        const item = pending.pop()!;
+
+        if (typeof item === 'string') {
+            out.push(item);
+            continue;
+        }
+
+        const current = item.value;
+
+        if (current === null || typeof current !== 'object') {
+            out.push(JSON.stringify(current) ?? 'null');
+        } else if (Array.isArray(current)) {
+            pending.push(']');
+
+            for (let index = current.length - 1; index >= 0; index -= 1) {
+                pending.push({value: current[index] ?? null});
+
+                if (index > 0) {
+                    pending.push(',');
+                }
+            }
+
+            pending.push('[');
+        } else {
+            const record = current as Record<string, unknown>;
+            const keys = Object.keys(record).sort().filter(key => record[key] !== undefined);
+
+            pending.push('}');
+
+            for (let index = keys.length - 1; index >= 0; index -= 1) {
+                pending.push({value: record[keys[index]]});
+                pending.push(`${index > 0 ? ',' : ''}${JSON.stringify(keys[index])}:`);
+            }
+
+            pending.push('{');
+        }
     }
 
-    if (Array.isArray(value)) {
-        return `[${value.map(item => stableStringify(item) ?? 'null').join(',')}]`;
-    }
-
-    const entries = Object.keys(value as object)
-        .sort()
-        .filter(key => (value as Record<string, unknown>)[key] !== undefined)
-        .map(key => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`);
-
-    return `{${entries.join(',')}}`;
+    return out.join('');
 };
 
 /**
