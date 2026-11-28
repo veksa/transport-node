@@ -27,20 +27,29 @@ export const nulDescription = 'The request carries a NUL character (\\u0000), wh
  * would fail deep in a query instead of being refused at the door.
  */
 export const carriesNul = (value: unknown): boolean => {
-    if (typeof value === 'string') {
-        return value.includes('\u0000');
-    }
+    // An explicit stack, not recursion: a payload nested deeper than the call stack is still a valid JSON frame.
+    const pending: unknown[] = [value];
 
-    if (Array.isArray(value)) {
-        return value.some(carriesNul);
-    }
+    while (pending.length > 0) {
+        const item = pending.pop();
 
-    if (value !== null && typeof value === 'object') {
-        if (ArrayBuffer.isView(value)) {
-            return false;
+        if (typeof item === 'string') {
+            if (item.includes('\u0000')) {
+                return true;
+            }
+        } else if (Array.isArray(item)) {
+            for (const entry of item) {
+                pending.push(entry);
+            }
+        } else if (item !== null && typeof item === 'object' && !ArrayBuffer.isView(item)) {
+            for (const [key, entry] of Object.entries(item)) {
+                if (key.includes('\u0000')) {
+                    return true;
+                }
+
+                pending.push(entry);
+            }
         }
-
-        return Object.entries(value).some(([key, item]) => key.includes('\u0000') || carriesNul(item));
     }
 
     return false;
