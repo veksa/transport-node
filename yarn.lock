@@ -1704,7 +1704,7 @@ __metadata:
     "@types/node": "npm:^26.6.11"
     "@types/ws": "npm:^8.18.2"
     "@veksa/logger": "npm:^1.1.0"
-    "@veksa/transport": "npm:0.0.23"
+    "@veksa/transport": "npm:0.0.26"
     ioredis: "npm:^6.1.0"
     jest: "npm:^30.5.2"
     reflect-metadata: "npm:^0.2.2"
@@ -1730,15 +1730,17 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@veksa/transport@npm:0.0.23":
-  version: 0.0.23
-  resolution: "@veksa/transport@npm:0.0.23"
+"@veksa/transport@npm:0.0.26":
+  version: 0.0.26
+  resolution: "@veksa/transport@npm:0.0.26"
   dependencies:
     rxjs: "npm:^7.8.2"
-    uuid: "npm:^13.0.0"
   peerDependencies:
     "@veksa/logger": ^1.0.12
-  checksum: 10/bef7c14eb9be8fb29a30e79ac3a93ad6f7e6603ea6d600750b5e6c07a8abac0363a50cb8f6c8b497a2dba33c3fb6b79c2c89fa5ca562f10c3c0b7e36611c7e2b
+  peerDependenciesMeta:
+    "@veksa/logger":
+      optional: true
+  checksum: 10/61653a1deffad5f497e0b1d8dde4cb4cd37696d039c885c0db4e1ccec9e756c5853d7321b3349a1e3ecdcf47c03822eb7972d58465427bd2ca0a983237055ef8
   languageName: node
   linkType: hard
 
@@ -4515,15 +4517,6 @@ __metadata:
   bin:
     update-browserslist-db: cli.js
   checksum: 10/518f8436a4be3b25c5f2881a70399b9b7315544209ca8af3bf8eaa6d82efc82381249a7bde158c27025a96757e8263244adace3d5dfca619e6c9e29389ffa696
-  languageName: node
-  linkType: hard
-
-"uuid@npm:^13.0.0":
-  version: 13.0.2
-  resolution: "uuid@npm:13.0.2"
-  bin:
-    uuid: dist-node/bin/uuid
-  checksum: 10/567dddca18a8520796dd3cd1e4513f4c7c522f25602c15381615395d60c7892f330366680fc21373f19fb83c991f3da8413f57dbd85bf976069cf0818aa6c61c
   languageName: node
   linkType: hard
 
