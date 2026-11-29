@@ -94,7 +94,7 @@
     "build": "yarn clean && tsup",
     "compile": "tsc --noEmit",
     "test": "jest",
-    "check-all": "yarn compile && yarn test && yarn build && yarn test:dist",
+    "check-all": "yarn compile && shallowlint && yarn test && yarn build && yarn test:dist",
     "release": "node scripts/release.mjs",
     "prepublishOnly": "yarn build",
     "test:dist": "node --test test/nest.test.mjs test/address.test.mjs"
@@ -136,6 +136,7 @@
     "reflect-metadata": "^0.2.2",
     "rimraf": "^6.1.4",
     "rxjs": "^7.8.2",
+    "shallowlint": "^0.1.0",
     "ts-jest": "^29.4.15",
     "tslib": "^2.9.1",
     "tsup": "^9.0.0",
