@@ -12,26 +12,30 @@ export interface ISocketHost<TSession> {
     socketFault(socket: TransportSocket<TSession, any>, error: unknown): void;
 }
 
+/** The user and session keys a socket is indexed under. */
+export interface ISocketKeys {
+    user?: string;
+    session?: string;
+}
+
 const OPEN = 1;
 
 export class TransportSocket<TSession = unknown, TData extends object = Record<string, unknown>> implements ITransportSocket<TSession, TData> {
-    public lastActiveAt: number;
+    private activeAt: number;
 
-    public session: TSession | undefined;
+    private boundSession: TSession | undefined;
 
-    public isOpen = true;
+    private open = true;
 
     public readonly data: Partial<TData> = {};
 
     public readonly subscriptions: ISubscriptionSet = createSubscriptionSet();
 
     /** The socket's buckets of `frameBudgets`, by the budget's index; made on the first frame of each. */
-    public readonly budgets = new Map<number, TokenBucket>();
+    private readonly budgets = new Map<number, TokenBucket>();
 
     /** The user and session keys the server indexed this socket under. */
-    public indexedUser?: string;
-
-    public indexedSession?: string;
+    private keys: ISocketKeys = {};
 
     constructor(
         public readonly id: string,
@@ -42,7 +46,69 @@ export class TransportSocket<TSession = unknown, TData extends object = Record<s
         public readonly bucket: TokenBucket,
         private readonly host: ISocketHost<TSession>,
     ) {
-        this.lastActiveAt = connectedAt;
+        this.activeAt = connectedAt;
+    }
+
+    public get lastActiveAt(): number {
+        return this.activeAt;
+    }
+
+    public get session(): TSession | undefined {
+        return this.boundSession;
+    }
+
+    public get isOpen(): boolean {
+        return this.open;
+    }
+
+    /** The session key the server indexed this socket under, `undefined` while anonymous or for a session without an id. */
+    public get indexedSession(): string | undefined {
+        return this.keys.session;
+    }
+
+    /** Records a frame of any kind; the idle sweep reads it. */
+    public touch(now: number): void {
+        this.activeAt = now;
+    }
+
+    /** The bucket of the budget at this index, made with `make` on the budget's first frame. */
+    public budget(index: number, make: () => TokenBucket): TokenBucket {
+        let bucket = this.budgets.get(index);
+
+        if (!bucket) {
+            bucket = make();
+            this.budgets.set(index, bucket);
+        }
+
+        return bucket;
+    }
+
+    /**
+     * Moves the socket to another session (or none) indexed under these keys; returns the keys it was indexed under.
+     * Subscriptions belong to a user: they go when the user changes.
+     */
+    public moveTo(next: TSession | undefined, keys: ISocketKeys): ISocketKeys {
+        const was = this.keys;
+
+        if (was.user !== keys.user) {
+            this.subscriptions.clear();
+        }
+
+        this.boundSession = next;
+        this.keys = keys;
+
+        return was;
+    }
+
+    /** Marks the socket released. False when it already was: a socket is released once. */
+    public markReleased(): boolean {
+        if (!this.open) {
+            return false;
+        }
+
+        this.open = false;
+
+        return true;
     }
 
     public bind(session: TSession): boolean {

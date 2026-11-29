@@ -29,7 +29,7 @@ import type {
 } from '../interfaces';
 import {RateVerdict, TokenBucket} from '../rateLimiter';
 import type {SubscriptionScope} from './subscriptions';
-import {TransportSocket} from './socket';
+import {ISocketKeys, TransportSocket} from './socket';
 import type {ITarget} from './targets';
 
 export const defaultLimits: ITransportLimits = {
@@ -597,7 +597,7 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
     private async handleFrame(socket: TransportSocket<TSession, TData>, data: unknown, isBinary: boolean): Promise<void> {
         const now = this.now();
 
-        socket.lastActiveAt = now;
+        socket.touch(now);
 
         const raw = readRaw(data, isBinary);
         const {message, error} = this.decode(raw);
@@ -649,18 +649,15 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
             return socket.bucket.take(now);
         }
 
-        let bucket = socket.budgets.get(index);
-
-        if (!bucket) {
+        const bucket = socket.budget(index, () => {
             const budget = this.frameBudgets[index];
 
-            bucket = new TokenBucket({
+            return new TokenBucket({
                 burst: budget.burst,
                 refillPerSecond: budget.refillPerSecond,
                 strikeLimit: budget.strikeLimit ?? this.limits.strikeLimit,
             }, now);
-            socket.budgets.set(index, bucket);
-        }
+        });
 
         return bucket.take(now);
     }
@@ -834,7 +831,7 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
         }
     }
 
-    private keysOf(session: TSession | undefined): {user?: string; session?: string} {
+    private keysOf(session: TSession | undefined): ISocketKeys {
         if (session === undefined) {
             return {};
         }
@@ -890,16 +887,10 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
 
         const keys = this.keysOf(next);
 
-        if (socket.indexedUser !== keys.user) {
-            socket.subscriptions.clear();
-        }
+        const was = socket.moveTo(next, keys);
 
-        this.index(this.byUser, socket.indexedUser, socket, false);
-        this.index(this.bySession, socket.indexedSession, socket, false);
-
-        socket.session = next;
-        socket.indexedUser = keys.user;
-        socket.indexedSession = keys.session;
+        this.index(this.byUser, was.user, socket, false);
+        this.index(this.bySession, was.session, socket, false);
 
         if (socket.isOpen) {
             this.index(this.byUser, keys.user, socket, true);
@@ -911,11 +902,10 @@ export class TransportServer<TSession = unknown, TData extends object = Record<s
 
     /** Takes a socket out: once, whatever ends it first. */
     private release(socket: TransportSocket<TSession, TData>, reason: DisconnectReason, code?: number): void {
-        if (!socket.isOpen) {
+        if (!socket.markReleased()) {
             return;
         }
 
-        socket.isOpen = false;
         this.sockets.delete(socket.id);
         this.countAddress(socket.address, -1);
 
