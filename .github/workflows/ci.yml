@@ -31,6 +31,7 @@ jobs:
           package-manager-cache: false
       - run: corepack enable
       - run: yarn install --immutable
+      - run: npx shallowlint --format github
       - run: yarn compile
       - run: yarn test
 
